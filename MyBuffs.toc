@@ -5,6 +5,7 @@
 ## Version: 1.0.0
 ## IconTexture: Interface\Icons\Spell_Holy_GreaterBlessingofKings
 ## X-Category: Buffs & Debuffs
+## X-Curse-Project-ID: 1904788
 ## SavedVariables: MyBuffsDB
 ## SavedVariablesPerCharacter: MyBuffsCharDB
 
