@@ -71,10 +71,14 @@ local function createSecureButton(name, parent, width, height)
 
     btn.textTop = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     btn.textTop:SetPoint("TOP", btn, "TOP", 0, -4)
+    btn.textTop:SetWidth(width - 54)
+    btn.textTop:SetWordWrap(false)
     btn.textTop:SetJustifyH("CENTER")
 
     btn.textBottom = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     btn.textBottom:SetPoint("BOTTOM", btn, "BOTTOM", 0, 4)
+    btn.textBottom:SetWidth(width - 54)
+    btn.textBottom:SetWordWrap(false)
     btn.textBottom:SetJustifyH("CENTER")
 
     btn.overrideDot = btn:CreateTexture(nil, "OVERLAY")
@@ -392,6 +396,12 @@ function HUD:Init()
                 else
                     MB.Sync:BroadcastAssign(State.player, classID, newVal)
                 end
+            elseif _G.IsShiftKeyDown() then
+                for c = 1, Values.MAX_CLASSES do
+                    if newVal == 0 or State:AltFilterAllows(c, newVal) then
+                        MB.charDB.altAssignments[c] = newVal
+                    end
+                end
             end
             self:UpdateSecureLayout()
             self:UpdateVisuals()
@@ -436,12 +446,16 @@ function HUD:Init()
                 if _G.InCombatLockdown() or not btn.unitObj then
                     return
                 end
-                if State.isPaladin and mouseBtn == "RightButton" and _G.IsControlKeyDown() then
-                    local norm = State.NormalAssignments[State.player]
-                    if norm and norm[classID] then
-                        norm[classID][btn.unitObj.name] = nil
+                if mouseBtn == "RightButton" and _G.IsControlKeyDown() then
+                    if State.isPaladin then
+                        local norm = State.NormalAssignments[State.player]
+                        if norm and norm[classID] then
+                            norm[classID][btn.unitObj.name] = nil
+                        end
+                        MB.Sync:BroadcastNormalAssign(State.player, classID, btn.unitObj.name, 0)
+                    elseif MB.charDB.altNormalAssignments and MB.charDB.altNormalAssignments[classID] then
+                        MB.charDB.altNormalAssignments[classID][btn.unitObj.name] = nil
                     end
-                    MB.Sync:BroadcastNormalAssign(State.player, classID, btn.unitObj.name, 0)
                     btn:SetAttribute("type2", nil)
                     btn:SetAttribute("spell2", nil)
                     self:RequestUpdate()
@@ -464,12 +478,14 @@ function HUD:Init()
             end)
 
             pBtn:SetScript("OnMouseWheel", function(btn, delta)
-                if _G.InCombatLockdown() or not State.isPaladin or not btn.unitObj then
+                if _G.InCombatLockdown() or not btn.unitObj then
                     return
                 end
                 local stepDir = (delta > 0) and -1 or 1
                 local newVal = State:CyclePlayerOverride(classID, btn.unitObj.name, stepDir)
-                MB.Sync:BroadcastNormalAssign(State.player, classID, btn.unitObj.name, newVal)
+                if State.isPaladin then
+                    MB.Sync:BroadcastNormalAssign(State.player, classID, btn.unitObj.name, newVal)
+                end
                 self:ShowPopoutsForClass(classID)
                 self:UpdateVisuals()
             end)
@@ -802,8 +818,11 @@ function HUD:UpdateVisuals()
 
     -- Auto-Buff button visuals
     if self.autoBtn:IsShown() then
-        self.autoBtn.iconLeft:SetTexture("Interface\\Icons\\Spell_Holy_GreaterBlessingofKings")
-        self.autoBtn.iconRight:SetTexture(State.symbols and State.symbols > 0 and "Interface\\Icons\\INV_Misc_SymbolofKings_01" or nil)
+        local autoIcon = State.isPaladin and "Interface\\Icons\\Spell_Holy_GreaterBlessingofKings"
+            or (State.AltPartyBuffs[1] and (State.AltPartyBuffs[1].groupIcon or State.AltPartyBuffs[1].singleIcon))
+            or "Interface\\Icons\\Spell_Nature_Regeneration"
+        self.autoBtn.iconLeft:SetTexture(autoIcon)
+        self.autoBtn.iconRight:SetTexture(State.isPaladin and State.symbols and State.symbols > 0 and "Interface\\Icons\\INV_Misc_SymbolofKings_01" or nil)
         self.autoBtn.textTop:SetText(string_format("Auto %d/%d", totalBuffed, totalEligible))
         self.autoBtn.textBottom:SetText(minAllRem and Compat.FormatTime(minAllRem) or (totalEligible > 0 and totalBuffed < totalEligible and "Buff!" or "Ready"))
         if totalEligible == 0 then

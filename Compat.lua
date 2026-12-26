@@ -297,6 +297,119 @@ function Compat.ShortDisplayName(fullName)
     return first or noRealm
 end
 
+--- Scans the player's active spellbook across all tabs/skill lines.
+-- @return table keyed by localized spell name: { spellID, icon, maxRank }
+function Compat.ScanPlayerSpellBook()
+    local known = {}
+    local PLAYER_BOOK = (_G.Enum and _G.Enum.SpellBookSpellBank and _G.Enum.SpellBookSpellBank.Player)
+        or _G.BOOKTYPE_SPELL
+        or "spell"
+    local CSB = _G.C_SpellBook
+    local tabs = {}
+
+    if CSB and CSB.GetNumSpellBookSkillLines and CSB.GetSpellBookSkillLineInfo then
+        local ok, numLines = pcall(CSB.GetNumSpellBookSkillLines)
+        if ok and numLines and numLines > 0 then
+            for lineID = 1, numLines do
+                local okInfo, info = pcall(CSB.GetSpellBookSkillLineInfo, lineID)
+                if okInfo and info and info.numSpellBookItems and info.numSpellBookItems > 0 then
+                    tabs[#tabs + 1] = {
+                        offset = info.itemIndexOffset or info.itemOffset or 0,
+                        numSpells = info.numSpellBookItems,
+                    }
+                end
+            end
+        end
+    end
+
+    if #tabs == 0 and CSB and CSB.GetSpellBookSkillLines then
+        local ok, lines = pcall(CSB.GetSpellBookSkillLines)
+        if ok and type(lines) == "table" then
+            for _, lineID in ipairs(lines) do
+                local okInfo, info = pcall(CSB.GetSpellBookSkillLineInfo, lineID)
+                if okInfo and info and info.numSpellBookItems and info.numSpellBookItems > 0 then
+                    tabs[#tabs + 1] = {
+                        offset = info.itemIndexOffset or info.itemOffset or 0,
+                        numSpells = info.numSpellBookItems,
+                    }
+                end
+            end
+        end
+    end
+
+    if #tabs == 0 and _G.GetNumSpellTabs and _G.GetSpellTabInfo then
+        local okNum, numTabs = pcall(_G.GetNumSpellTabs)
+        if okNum and numTabs and numTabs > 0 then
+            for tab = 1, numTabs do
+                local okTab, _, _, offset, numSpells = pcall(_G.GetSpellTabInfo, tab)
+                if okTab and numSpells and numSpells > 0 then
+                    tabs[#tabs + 1] = { offset = offset or 0, numSpells = numSpells }
+                end
+            end
+        end
+    end
+
+    local futureEnum = _G.Enum and _G.Enum.SpellBookItemType and _G.Enum.SpellBookItemType.FutureSpell
+    local flyoutEnum = _G.Enum and _G.Enum.SpellBookItemType and _G.Enum.SpellBookItemType.Flyout
+
+    for _, tab in ipairs(tabs) do
+        for slot = tab.offset + 1, tab.offset + tab.numSpells do
+            local itemType, spellID, isPassive, isOffSpec, name, subtext, icon
+            if CSB and CSB.GetSpellBookItemInfo then
+                local okItem, info = pcall(CSB.GetSpellBookItemInfo, slot, PLAYER_BOOK)
+                if okItem and type(info) == "table" then
+                    itemType = Compat.SafeValue(info.itemType)
+                    spellID = Compat.SafeValue(info.spellID or info.actionID)
+                    isPassive = Compat.SafeValue(info.isPassive) == true
+                    isOffSpec = Compat.SafeValue(info.isOffSpec) == true
+                    name = Compat.SafeValue(info.name)
+                    subtext = Compat.SafeValue(info.subName)
+                    icon = Compat.SafeValue(info.iconID)
+                end
+            elseif _G.GetSpellBookItemInfo then
+                local okItem, iType, id = pcall(_G.GetSpellBookItemInfo, slot, PLAYER_BOOK)
+                if okItem and iType then
+                    itemType = Compat.SafeValue(iType)
+                    spellID = Compat.SafeValue(id)
+                    isPassive = _G.IsPassiveSpell and (pcall(_G.IsPassiveSpell, slot, PLAYER_BOOK) and _G.IsPassiveSpell(slot, PLAYER_BOOK)) or false
+                    if _G.GetSpellBookItemName then
+                        local okN, n, s = pcall(_G.GetSpellBookItemName, slot, PLAYER_BOOK)
+                        if okN then
+                            name = Compat.SafeValue(n)
+                            subtext = Compat.SafeValue(s)
+                        end
+                    end
+                end
+            end
+
+            local skipType = (itemType == "FUTURESPELL") or (itemType == "FLYOUT")
+                or (futureEnum and itemType == futureEnum)
+                or (flyoutEnum and itemType == flyoutEnum)
+
+            if name and name ~= "" and not skipType and not isPassive and not isOffSpec then
+                if not subtext and spellID then
+                    subtext = Compat.GetSpellSubtext(spellID)
+                end
+                local rank = (type(subtext) == "string" and tonumber(subtext:match("(%d+)"))) or 1
+                if not icon and spellID then
+                    local _, ic = Compat.GetSpellInfo(spellID)
+                    icon = ic
+                end
+                local prev = known[name]
+                if not prev or rank >= prev.maxRank then
+                    known[name] = {
+                        spellID = spellID,
+                        icon = icon,
+                        maxRank = rank,
+                    }
+                end
+            end
+        end
+    end
+
+    return known
+end
+
 --- Encodes/decodes Forever spaces in character names for NASSIGN wire protocol.
 function Compat.WireName(name)
     if not name then

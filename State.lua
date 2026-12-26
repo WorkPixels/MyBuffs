@@ -121,7 +121,7 @@ function State:ResolveSpells()
     self.RFName, self.RFIcon = Compat.GetSpellInfo(Values.RF_SPELL_ID)
 end
 
-local function highestKnownRank(rankPairs)
+local function highestKnownRank(rankPairs, book, spellName)
     if not rankPairs then
         return false, 0, nil
     end
@@ -133,10 +133,13 @@ local function highestKnownRank(rankPairs)
             return true, (subRank and subRank > rankNum) and subRank or rankNum, id
         end
     end
+    if book and spellName and book[spellName] then
+        return true, book[spellName].maxRank or 1, book[spellName].spellID
+    end
     return false, 0, nil
 end
 
-local function isAnyRankKnown(rankList)
+local function isAnyRankKnown(rankList, book, spellName)
     if not rankList then
         return false, nil
     end
@@ -145,11 +148,31 @@ local function isAnyRankKnown(rankList)
             return true, id
         end
     end
+    if book and spellName and book[spellName] then
+        return true, book[spellName].spellID
+    end
     return false, nil
+end
+
+local function resolveKnownCandidate(idOrList, book)
+    if not idOrList then
+        return false, nil, nil
+    end
+    local ids = (type(idOrList) == "table") and idOrList or { idOrList }
+    for _, id in ipairs(ids) do
+        local name, icon = Compat.GetSpellInfo(id)
+        if name and name ~= "" then
+            if Compat.IsSpellKnown(id) or (book and book[name] ~= nil) then
+                return true, name, (book and book[name] and book[name].icon) or icon
+            end
+        end
+    end
+    return false, nil, nil
 end
 
 function State:ScanSpells()
     self:ResolveSpells()
+    local book = Compat.ScanPlayerSpellBook()
 
     if self.isPaladin then
         local info = self.AllPallys[self.player] or {}
@@ -159,8 +182,8 @@ function State:ScanSpells()
         for i = 1, 6 do
             -- Salvation is not a class blessing on Forever (stacks separately)
             if i ~= 4 then
-                local known, rank = highestKnownRank(Values.NormalBuffRanks[i])
-                local gKnown = isAnyRankKnown(Values.GreaterBuffRanks[i])
+                local known, rank = highestKnownRank(Values.NormalBuffRanks[i], book, self.Spells[i])
+                local gKnown = isAnyRankKnown(Values.GreaterBuffRanks[i], book, self.GSpells[i])
                 if known and self.Spells[i] then
                     info[i] = {
                         rank = rank,
@@ -187,7 +210,7 @@ function State:ScanSpells()
 
         self.KnownAuras = {}
         for i = 1, Values.MAX_AURAS do
-            local known, auraRank = highestKnownRank(Values.AuraRanks[i])
+            local known, auraRank = highestKnownRank(Values.AuraRanks[i], book, self.Auras[i])
             if known and self.Auras[i] then
                 info.AuraInfo[i] = { rank = auraRank, talent = 0 }
                 self.KnownAuras[i] = true
@@ -212,7 +235,8 @@ function State:ScanSpells()
 
         self.KnownSeals = {}
         for i = 1, #Values.SealIDs do
-            if self.Seals[i] and Compat.IsSpellKnown(Values.SealIDs[i]) then
+            local sName = self.Seals[i]
+            if sName and (Compat.IsSpellKnown(Values.SealIDs[i]) or book[sName] ~= nil) then
                 self.KnownSeals[i] = true
             end
         end
@@ -251,36 +275,59 @@ function State:ScanSpells()
         info.freeassign = MB.db.freeAssign == true
         self.AllPallys[self.player] = info
     else
-        -- Non-Paladin alt buff resolution
+        -- Non-Paladin alt buff resolution (all ranks via active spellbook + IsSpellKnown)
         self.AltPartyBuffs = {}
         self.AltSelfBuffs = {}
         local preset = Values.AltBuffs[self.playerClass]
         if preset then
             for _, entry in ipairs(preset.party or {}) do
-                local sName, sIcon = Compat.GetSpellInfo(entry.single)
-                local gName, gIcon = entry.group and Compat.GetSpellInfo(entry.group) or nil, nil
-                if entry.group then
-                    gName, gIcon = Compat.GetSpellInfo(entry.group)
-                end
-                local knownSingle = sName and Compat.IsSpellKnown(entry.single)
-                local knownGroup = gName and Compat.IsSpellKnown(entry.group)
+                local knownSingle, sName, sIcon = resolveKnownCandidate(entry.single, book)
+                local knownGroup, gName, gIcon = resolveKnownCandidate(entry.group, book)
                 if knownSingle or knownGroup then
                     table_insert(self.AltPartyBuffs, {
                         label = entry.label,
-                        single = sName,
-                        singleIcon = sIcon,
+                        single = sName or gName,
+                        singleIcon = sIcon or gIcon,
                         group = knownGroup and gName or nil,
                         groupIcon = knownGroup and gIcon or nil,
                         dur = entry.dur or 1800,
+                        manaOnly = entry.manaOnly == true,
+                        autoDefault = entry.autoDefault == true,
                     })
                 end
             end
             for _, sid in ipairs(preset.self or {}) do
-                local n, ic = Compat.GetSpellInfo(sid)
-                if n and Compat.IsSpellKnown(sid) then
+                local knownSelf, n, ic = resolveKnownCandidate(sid, book)
+                if knownSelf and n then
                     table_insert(self.AltSelfBuffs, { id = sid, name = n, icon = ic })
                 end
             end
+        end
+
+        if #self.AltSelfBuffs > 0 and (not MB.charDB.altSelf or MB.charDB.altSelf > #self.AltSelfBuffs) then
+            MB.charDB.altSelf = 1
+        end
+
+        -- Auto-assign primary party buff (MotW, Fortitude, Intellect) on first login
+        if not MB.charDB.altDefaultsApplied and #self.AltPartyBuffs > 0 then
+            local defIdx = nil
+            for idx, pb in ipairs(self.AltPartyBuffs) do
+                if pb.autoDefault then
+                    defIdx = idx
+                    break
+                end
+            end
+            if defIdx then
+                local isMana = self.AltPartyBuffs[defIdx].manaOnly
+                for c = 1, Values.MAX_CLASSES do
+                    if isMana and MB.db.smartBuffs and (c == 1 or c == 2) then
+                        MB.charDB.altAssignments[c] = 0
+                    else
+                        MB.charDB.altAssignments[c] = defIdx
+                    end
+                end
+            end
+            MB.charDB.altDefaultsApplied = true
         end
     end
 end
@@ -578,6 +625,17 @@ function State:SmartFilterAllows(classID, blessingID)
     return true
 end
 
+function State:AltFilterAllows(classID, altBuffIdx)
+    if altBuffIdx == 0 or not MB.db.smartBuffs then
+        return true
+    end
+    local pb = self.AltPartyBuffs[altBuffIdx]
+    if pb and pb.manaOnly and (classID == 1 or classID == 2) then
+        return false
+    end
+    return true
+end
+
 function State:GetAssignedBlessing(classID, targetName)
     if self.isPaladin then
         local norm = self.NormalAssignments[self.player]
@@ -587,6 +645,13 @@ function State:GetAssignedBlessing(classID, targetName)
         local byClass = self.Assignments[self.player]
         return (byClass and byClass[classID]) or 0, false
     else
+        local altNorm = MB.charDB.altNormalAssignments
+        if targetName and altNorm and altNorm[classID] and altNorm[classID][targetName] then
+            local ov = altNorm[classID][targetName]
+            if ov <= #self.AltPartyBuffs then
+                return ov, true
+            end
+        end
         local idx = MB.charDB.altAssignments[classID] or 0
         if idx > #self.AltPartyBuffs then
             idx = 0
@@ -669,6 +734,14 @@ function State:GetClassStatus(classID)
         local norm = self.NormalAssignments[self.player]
         if norm and norm[classID] then
             for _ in pairs(norm[classID]) do
+                hasOverride = true
+                break
+            end
+        end
+    else
+        local altNorm = MB.charDB.altNormalAssignments
+        if altNorm and altNorm[classID] then
+            for _ in pairs(altNorm[classID]) do
                 hasOverride = true
                 break
             end
@@ -781,37 +854,64 @@ function State:CycleClassAssignment(classID, delta)
             return 0
         end
         local cur = MB.charDB.altAssignments[classID] or 0
-        local nextVal = (cur + delta) % (maxIdx + 1)
+        local nextVal = 0
+        for step = 1, maxIdx + 1 do
+            local candidate = (cur + step * delta) % (maxIdx + 1)
+            if candidate == 0 then
+                nextVal = 0
+                break
+            elseif self:AltFilterAllows(classID, candidate) then
+                nextVal = candidate
+                break
+            end
+        end
         MB.charDB.altAssignments[classID] = nextVal
         return nextVal
     end
 end
 
 function State:CyclePlayerOverride(classID, targetName, delta)
-    if not self.isPaladin or not targetName then
+    if not targetName then
         return 0
     end
-    local myInfo = self.AllPallys[self.player]
-    local norm = self.NormalAssignments[self.player]
-    norm[classID] = norm[classID] or {}
-    local cur = norm[classID][targetName] or 0
-    local nextVal = 0
-    for step = 1, 7 do
-        local candidate = (cur + step * delta) % 7
-        if candidate == 0 then
-            nextVal = 0
-            break
-        elseif myInfo and myInfo[candidate] then
-            nextVal = candidate
-            break
+    if self.isPaladin then
+        local myInfo = self.AllPallys[self.player]
+        local norm = self.NormalAssignments[self.player]
+        norm[classID] = norm[classID] or {}
+        local cur = norm[classID][targetName] or 0
+        local nextVal = 0
+        for step = 1, 7 do
+            local candidate = (cur + step * delta) % 7
+            if candidate == 0 then
+                nextVal = 0
+                break
+            elseif myInfo and myInfo[candidate] then
+                nextVal = candidate
+                break
+            end
         end
-    end
-    if nextVal == 0 then
-        norm[classID][targetName] = nil
+        if nextVal == 0 then
+            norm[classID][targetName] = nil
+        else
+            norm[classID][targetName] = nextVal
+        end
+        return nextVal
     else
-        norm[classID][targetName] = nextVal
+        local maxIdx = #self.AltPartyBuffs
+        if maxIdx == 0 then
+            return 0
+        end
+        MB.charDB.altNormalAssignments = MB.charDB.altNormalAssignments or {}
+        MB.charDB.altNormalAssignments[classID] = MB.charDB.altNormalAssignments[classID] or {}
+        local cur = MB.charDB.altNormalAssignments[classID][targetName] or 0
+        local nextVal = (cur + delta) % (maxIdx + 1)
+        if nextVal == 0 then
+            MB.charDB.altNormalAssignments[classID][targetName] = nil
+        else
+            MB.charDB.altNormalAssignments[classID][targetName] = nextVal
+        end
+        return nextVal
     end
-    return nextVal
 end
 
 function State:GetSortedPaladins()

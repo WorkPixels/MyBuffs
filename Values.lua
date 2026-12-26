@@ -219,30 +219,33 @@ Values.CooldownSpellIDs = {
 
 -- Non-Paladin alt buff support (personal + party buffs)
 Values.AltBuffs = {
-    PRIEST = {
-        party = {
-            { single = 1243,  group = 21562, label = "Fortitude", dur = 1800 },
-            { single = 14752, group = 27681, label = "Spirit",    dur = 1800 },
-            { single = 976,   group = 27683, label = "Shadow",    dur = 600  },
-        },
-        self = { 588 }, -- Inner Fire
-    },
-    MAGE = {
-        party = {
-            { single = 1459, group = 23028, label = "Intellect", dur = 1800 },
-        },
-        self = { 7302, 6117, 168 }, -- Ice Armor, Mage Armor, Frost Armor
-    },
     DRUID = {
         party = {
-            { single = 1126, group = 21849, label = "MotW",   dur = 1800 },
-            { single = 467,  group = nil,   label = "Thorns", dur = 600  },
+            { single = 1126, group = 21849, label = "MotW",   dur = 1800, autoDefault = true },
+            { single = 467,  group = nil,   label = "Thorns", dur = 600 },
         },
         self = { 16864 }, -- Omen of Clarity
     },
+    PRIEST = {
+        party = {
+            { single = 1243,  group = 21562, label = "Fortitude",   dur = 1800, autoDefault = true },
+            { single = 14752, group = 27681, label = "Spirit",      dur = 1800, manaOnly = true },
+            { single = 976,   group = 27683, label = "Shadow Prot", dur = 600 },
+        },
+        self = { 588, 15473, 15286 }, -- Inner Fire, Shadowform, Vampiric Embrace
+    },
+    MAGE = {
+        party = {
+            { single = 1459, group = 23028, label = "Intellect", dur = 1800, autoDefault = true, manaOnly = true },
+            { single = 604,  group = nil,   label = "Dampen",    dur = 600 },
+            { single = 1008, group = nil,   label = "Amplify",   dur = 600 },
+        },
+        self = { 7302, 6117, 30482, 168 }, -- Ice Armor, Mage Armor, Molten Armor, Frost Armor
+    },
     WARLOCK = {
         party = {
-            { single = 5697, group = nil, label = "Breath", dur = 600 },
+            { single = 5697,                  group = nil, label = "Breath", dur = 600 },
+            { single = { 11743, 2970, 132 },  group = nil, label = "Invis",  dur = 600 },
         },
         self = { 28176, 706, 687 }, -- Fel Armor, Demon Armor, Demon Skin
     },
@@ -251,8 +254,14 @@ Values.AltBuffs = {
         self = { 6673, 469 }, -- Battle Shout, Commanding Shout
     },
     SHAMAN = {
+        party = {
+            { single = 974, group = nil, label = "Earth Shield", dur = 600 },
+        },
+        self = { { 24398, 33736, 52127 }, 324 }, -- Water Shield, Lightning Shield
+    },
+    HUNTER = {
         party = {},
-        self = { 52127, 324 }, -- Water Shield, Lightning Shield
+        self = { 19506, 13165, 13159, 5118, 20043, 34074, 13163 }, -- Trueshot Aura, Hawk, Pack, Cheetah, Wild, Viper, Monkey
     },
 }
 
@@ -284,7 +293,9 @@ Values.Defaults = {
         seal = 11,
         aura = 1,
         altSelf = 1,
+        altDefaultsApplied = false,
         altAssignments = {},
+        altNormalAssignments = {},
         assignments = {},
         normalAssignments = {},
     },

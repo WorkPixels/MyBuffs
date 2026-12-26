@@ -2,7 +2,7 @@
 ## Title: MyBuffs
 ## Notes: Party & Raid buff assistant for WoW Forever with two-way PallyPower (PLPWR) sync, click-to-cast HUD, and multi-Paladin assignment matrix.
 ## Author: KD
-## Version: 1.0.0
+## Version: 1.0.1
 ## IconTexture: Interface\Icons\Spell_Holy_GreaterBlessingofKings
 ## X-Category: Buffs & Debuffs
 ## X-Curse-Project-ID: 1904788
