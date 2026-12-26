@@ -1,0 +1,18 @@
+## Interface: 16001, 11508, 11509, 20504, 20505, 20506, 30403, 30405, 110000, 110100, 110200, 120000, 120001, 120100, 120105
+## Title: MyBuffs
+## Notes: Party & Raid buff assistant for WoW Forever with two-way PallyPower (PLPWR) sync, click-to-cast HUD, and multi-Paladin assignment matrix.
+## Author: KD
+## Version: 1.0.0
+## IconTexture: Interface\Icons\Spell_Holy_GreaterBlessingofKings
+## X-Category: Buffs & Debuffs
+## SavedVariables: MyBuffsDB
+## SavedVariablesPerCharacter: MyBuffsCharDB
+
+Compat.lua
+Values.lua
+State.lua
+Sync.lua
+HUD.lua
+AssignUI.lua
+ConfigUI.lua
+Core.lua

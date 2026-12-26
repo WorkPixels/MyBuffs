@@ -1,0 +1,8 @@
+<Bindings>
+    <Binding name="CLICK MyBuffsAutoBtn:LeftButton" category="MyBuffs">
+        -- Handled securely by CLICK binding
+    </Binding>
+    <Binding name="CLICK MyBuffsAutoBtn:RightButton" category="MyBuffs">
+        -- Handled securely by CLICK binding
+    </Binding>
+</Bindings>
